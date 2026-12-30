@@ -1,0 +1,66 @@
+{
+  "office": [],
+  "friends": [],
+  "newgirl": [],
+  "b99": [],
+  "tbbt": [
+    {
+      "file": "/memorabilia/tbbt_1.jpg",
+      "title": "San Diego Comic-Con 2009, The Big Bang Theory Panel, Kaley Cuoco & Jim Parsons",
+      "width": 1024,
+      "height": 768,
+      "artist": "MelodyJSandoval from United States of America",
+      "license": "CC BY 2.0",
+      "bytes": 296442
+    },
+    {
+      "file": "/memorabilia/tbbt_2.jpg",
+      "title": "Mayim Bialik and Jim Parsons at PaleyFest 2013",
+      "width": 1024,
+      "height": 683,
+      "artist": "iDominick",
+      "license": "CC BY-SA 2.0",
+      "bytes": 243683
+    }
+  ],
+  "himym": [
+    {
+      "file": "/memorabilia/himym_1.jpg",
+      "title": "How I Met Your Mother cast",
+      "width": 1024,
+      "height": 768,
+      "artist": "Francis Orante",
+      "license": "CC BY-SA 2.0",
+      "bytes": 269397
+    },
+    {
+      "file": "/memorabilia/himym_2.jpg",
+      "title": "Josh Radnor, Jason Segel, Cobie Smulders, Neil Patrick Harris & Alyson Hannigan (9446477499)",
+      "width": 1024,
+      "height": 683,
+      "artist": "vagueonthehow from Tadcaster, York, England",
+      "license": "CC BY 2.0",
+      "bytes": 203027
+    }
+  ],
+  "psych": [
+    {
+      "file": "/memorabilia/psych_1.jpg",
+      "title": "Cast of Psych at Comic-Con 2009",
+      "width": 1024,
+      "height": 768,
+      "artist": "Kristin Dos Santos",
+      "license": "CC BY-SA 2.0",
+      "bytes": 359028
+    },
+    {
+      "file": "/memorabilia/psych_2.jpg",
+      "title": "Psych Cast Comic Con",
+      "width": 1024,
+      "height": 768,
+      "artist": "vagueonthehow",
+      "license": "CC BY 2.0",
+      "bytes": 320704
+    }
+  ]
+}
