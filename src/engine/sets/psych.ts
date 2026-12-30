@@ -439,13 +439,10 @@ export function buildPsychSet(ctx: SetBuildContext): BuiltSet {
 
   const kitchenFloorTile = makeTileMat('#c8bfb0', '#94897a', 5, 4);
   kitchenFloorTile.roughness = 0.56;
-  kitchenFloorTile.clearcoat = 0.14;
   const kitchenBacksplash = makeTileMat('#8ca698', '#d6cec0', 6, 3);
   kitchenBacksplash.roughness = 0.52;
-  kitchenBacksplash.clearcoat = 0.18;
   const bathFloorTile = makeTileMat('#c6d1cc', '#8d9b95', 4, 4);
   bathFloorTile.roughness = 0.5;
-  bathFloorTile.clearcoat = 0.16;
 
   // Classic coastal olive-sage lower wood & dark walnut trim (NO neon-mint walls!)
   const oliveSageTrim = new THREE.MeshStandardMaterial({

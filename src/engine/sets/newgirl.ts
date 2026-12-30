@@ -1494,7 +1494,7 @@ export function buildNewGirlSet(ctx: SetBuildContext): BuiltSet {
   keySun.shadow.normalBias = 0.04;
   b.group.add(keySun);
 
-  const winRects: THREE.RectAreaLight[] = [
+  const winRects: THREE.PointLight[] = [
     b.addRectLight(4.8, 2.35, -7.0, 7.6, 2.8, 0xffe8c8, 3.6, [4.2, 0.2, 1.4]),
     b.addRectLight(9.7, 2.35, -1.8, 6.2, 2.8, 0xffe8c8, 2.8, [4.0, 0.2, -1.4]),
   ];

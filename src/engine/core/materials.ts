@@ -11,25 +11,27 @@ import {
   getWoodFloorPBR,
 } from './pbrTextures';
 
+const metalCache = new Map<string, THREE.MeshStandardMaterial>();
+const fabricCache = new Map<string, THREE.MeshStandardMaterial>();
+const glassCache = new Map<string, THREE.MeshStandardMaterial>();
+const emissiveCache = new Map<string, THREE.MeshStandardMaterial>();
+
 export function makeWoodMat(
   style: 'oak' | 'walnut' | 'herringbone' | 'dark',
   rx = 3,
   ry = 3,
   roughness = 0.66,
-  clearcoat = 0.08
-): THREE.MeshPhysicalMaterial {
-  // Use smooth plank-free fine grain for furniture/desks/bars/beams (rx <= 2 && ry <= 2)
+  _clearcoat = 0.08
+): THREE.MeshStandardMaterial {
   const isFurniture = rx <= 2.5 && ry <= 2.5 && style !== 'herringbone';
   const pbr = isFurniture ? getFineWoodPBR(style, rx, ry) : getWoodFloorPBR(style, rx, ry);
-  return new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
     normalScale: new THREE.Vector2(isFurniture ? 0.25 : 0.35, isFurniture ? 0.25 : 0.35),
     roughnessMap: pbr.roughnessMap,
-    roughness: Math.max(0.58, roughness),
-    metalness: 0.03,
-    clearcoat: Math.min(0.12, clearcoat),
-    clearcoatRoughness: 0.42,
+    roughness: Math.max(0.56, roughness),
+    metalness: 0.04,
   });
 }
 
@@ -42,7 +44,7 @@ export function makeBrickMat(
   return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(1.1, 1.1),
+    normalScale: new THREE.Vector2(1.0, 1.0),
     roughnessMap: pbr.roughnessMap,
     roughness: 0.88,
     metalness: 0.02,
@@ -66,24 +68,22 @@ export function makeCarpetMat(hexBase: string, hexAlt: string, rx = 6, ry = 6): 
   return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
+    normalScale: new THREE.Vector2(0.6, 0.6),
     roughnessMap: pbr.roughnessMap,
     roughness: 0.94,
     metalness: 0.0,
   });
 }
 
-export function makeMarbleMat(dark = true, rx = 3, ry = 3): THREE.MeshPhysicalMaterial {
+export function makeMarbleMat(dark = true, rx = 3, ry = 3): THREE.MeshStandardMaterial {
   const pbr = getMarblePBR(dark, rx, ry);
-  return new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
     normalScale: new THREE.Vector2(0.2, 0.2),
     roughnessMap: pbr.roughnessMap,
-    roughness: dark ? 0.3 : 0.32,
-    metalness: 0.06,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.28,
+    roughness: dark ? 0.26 : 0.28,
+    metalness: 0.12,
   });
 }
 
@@ -92,24 +92,22 @@ export function makeConcreteMat(dark = false, rx = 3, ry = 3): THREE.MeshStandar
   return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(0.32, 0.32),
+    normalScale: new THREE.Vector2(0.3, 0.3),
     roughnessMap: pbr.roughnessMap,
     roughness: 0.9,
     metalness: 0.03,
   });
 }
 
-export function makeTileMat(hex: string, grout = '#d4d0c7', rx = 4, ry = 3): THREE.MeshPhysicalMaterial {
+export function makeTileMat(hex: string, grout = '#d4d0c7', rx = 4, ry = 3): THREE.MeshStandardMaterial {
   const pbr = getTilePBR(hex, grout, rx, ry);
-  return new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(0.68, 0.68),
     roughnessMap: pbr.roughnessMap,
-    roughness: 0.28,
-    metalness: 0.02,
-    clearcoat: 0.65,
-    clearcoatRoughness: 0.18,
+    roughness: 0.24,
+    metalness: 0.06,
   });
 }
 
@@ -118,7 +116,7 @@ export function makeCeilingTileMat(rx = 6, ry = 6): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     map: pbr.map,
     normalMap: pbr.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2(0.4, 0.4),
     roughnessMap: pbr.roughnessMap,
     roughness: 0.9,
     metalness: 0.02,
@@ -126,47 +124,64 @@ export function makeCeilingTileMat(rx = 6, ry = 6): THREE.MeshStandardMaterial {
 }
 
 export function makeMetalMat(color: number, roughness = 0.28, metalness = 0.88): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness,
-    metalness,
-  });
+  const key = `${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}`;
+  let mat = metalCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness,
+    });
+    metalCache.set(key, mat);
+  }
+  return mat;
 }
 
-export function makeGlassMat(tint = 0xdbeeff, opacity = 0.26): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
-    color: tint,
-    transparent: true,
-    opacity,
-    roughness: 0.06,
-    metalness: 0.1,
-    ior: 1.5,
-    reflectivity: 0.9,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+export function makeGlassMat(tint = 0xdbeeff, opacity = 0.26): THREE.MeshStandardMaterial {
+  const key = `${tint}_${opacity.toFixed(2)}`;
+  let mat = glassCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color: tint,
+      transparent: true,
+      opacity,
+      roughness: 0.08,
+      metalness: 0.25,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    glassCache.set(key, mat);
+  }
+  return mat;
 }
 
-export function makeFabricMat(color: number, sheenColor = 0xffffff, roughness = 0.84): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
-    color,
-    roughness,
-    metalness: 0.0,
-    sheen: 0.75,
-    sheenRoughness: 0.6,
-    sheenColor: new THREE.Color(sheenColor),
-  });
+export function makeFabricMat(color: number, _sheenColor = 0xffffff, roughness = 0.86): THREE.MeshStandardMaterial {
+  const key = `${color}_${roughness.toFixed(2)}`;
+  let mat = fabricCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness: 0.0,
+    });
+    fabricCache.set(key, mat);
+  }
+  return mat;
 }
 
 export function makeEmissiveMat(color: number, intensity = 1.8): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
-    emissive: new THREE.Color(color),
-    emissiveIntensity: intensity,
-    roughness: 0.25,
-    metalness: 0.05,
-    toneMapped: false,
-  });
+  const key = `${color}_${intensity.toFixed(2)}`;
+  let mat = emissiveCache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshStandardMaterial({
+      color,
+      emissive: new THREE.Color(color),
+      emissiveIntensity: intensity,
+      roughness: 0.25,
+      metalness: 0.05,
+      toneMapped: false,
+    });
+    emissiveCache.set(key, mat);
+  }
+  return mat;
 }

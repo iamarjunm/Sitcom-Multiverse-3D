@@ -1,5 +1,6 @@
 'use client';
 
+import { memo, useMemo } from 'react';
 import type { MapBounds, MapWallSeg, Vec3 } from '@/types/sitcom';
 
 interface MinimapProps {
@@ -11,7 +12,7 @@ interface MinimapProps {
   accent: string;
 }
 
-export function Minimap({
+export const Minimap = memo(function Minimap({
   bounds,
   walls,
   playerPos,
@@ -30,10 +31,28 @@ export function Minimap({
 
   const px = playerPos.x * scale + ox;
   const pz = playerPos.z * scale + oz;
-  const activeFloorNum = playerPos.y > 2.2 ? 1 : 0;
-
-  // Player looks along (-sin(yaw), -cos(yaw))
+  const activeFloorNum = floorLabel === 'FLOOR 2' || playerPos.y > 2.2 ? 1 : 0;
   const angleDeg = (-playerYaw * 180) / Math.PI;
+
+  const wallElements = useMemo(
+    () =>
+      walls.map((seg, i) => {
+        const sameFloor = seg.floor === undefined || seg.floor === activeFloorNum;
+        return (
+          <line
+            key={i}
+            x1={seg.x1 * scale + ox}
+            y1={seg.z1 * scale + oz}
+            x2={seg.x2 * scale + ox}
+            y2={seg.z2 * scale + oz}
+            stroke={seg.color ?? (sameFloor ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.18)')}
+            strokeWidth={sameFloor ? 2 : 1}
+            strokeLinecap="round"
+          />
+        );
+      }),
+    [walls, scale, ox, oz, activeFloorNum]
+  );
 
   return (
     <div className="glass-panel minimap-wrap">
@@ -50,22 +69,7 @@ export function Minimap({
           border: '1px solid rgba(255,255,255,0.08)',
         }}
       >
-        {walls.map((seg, i) => {
-          const sameFloor = seg.floor === undefined || seg.floor === activeFloorNum;
-          return (
-            <line
-              key={i}
-              x1={seg.x1 * scale + ox}
-              y1={seg.z1 * scale + oz}
-              x2={seg.x2 * scale + ox}
-              y2={seg.z2 * scale + oz}
-              stroke={seg.color ?? (sameFloor ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.18)')}
-              strokeWidth={sameFloor ? 2 : 1}
-              strokeLinecap="round"
-            />
-          );
-        })}
-
+        {wallElements}
         <g transform={`translate(${px}, ${pz}) rotate(${angleDeg})`}>
           <polygon points="0,-11 -6,0 6,0" fill={accent} opacity="0.28" />
           <circle r="3.8" fill={accent} stroke="#ffffff" strokeWidth="1.2" />
@@ -73,4 +77,4 @@ export function Minimap({
       </svg>
     </div>
   );
-}
+});

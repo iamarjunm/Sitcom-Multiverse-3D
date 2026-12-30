@@ -197,6 +197,7 @@ export interface BuiltSet {
   applyMood: (mood: LightingMood) => void;
   update: (dt: number, elapsed: number, mood: LightingMood) => void;
   dispose?: () => void;
+  pointLights?: import('three').PointLight[];
 }
 
 export interface ToastData {

@@ -101,9 +101,7 @@ export function buildHimymBarneySet(ctx: SetBuildContext): BuiltSet {
   // ═══════════════════════════════════════════════════════════════════════
   const marbleFloorMat = makeMarbleMat(true, 5, 4);
   marbleFloorMat.roughness = 0.34;
-  marbleFloorMat.metalness = 0.04;
-  marbleFloorMat.clearcoat = 0.28;
-  marbleFloorMat.clearcoatRoughness = 0.38;
+  marbleFloorMat.metalness = 0.08;
 
   // Matte-satin charcoal wood architectural walls — zero plank lines, zero glitter!
   const slatWallMat = makeWoodMat('dark', 1, 1, 0.72, 0.08);
@@ -116,11 +114,8 @@ export function buildHimymBarneySet(ctx: SetBuildContext): BuiltSet {
   const ceilMat = makePlasterMat('#151923', 4, 3, 0.92);
   const slateFloorMat = makeTileMat('#282e36', '#14181f', 6, 6);
   slateFloorMat.roughness = 0.48;
-  slateFloorMat.clearcoat = 0.14;
-  slateFloorMat.clearcoatRoughness = 0.45;
   const slateWallMat = makeTileMat('#222831', '#14181f', 5, 3);
   slateWallMat.roughness = 0.56;
-  slateWallMat.clearcoat = 0.1;
 
   const chromeMat = makeMetalMat(0xd0d7e2, 0.22, 0.9);
   const darkSteelMat = makeMetalMat(0x181c24, 0.42, 0.78);

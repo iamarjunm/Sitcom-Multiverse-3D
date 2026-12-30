@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import type {
   ColliderBox,
   DoorController,
@@ -17,12 +16,26 @@ import type { ModelLibrary } from './modelLibrary';
 import { makeEmissiveMat, makeGlassMat, makeMetalMat, makeWoodMat } from './materials';
 import { createSignTexture } from './pbrTextures';
 
-let rectAreaInited = false;
-export function ensureRectAreaLightInit(): void {
-  if (!rectAreaInited) {
-    RectAreaLightUniformsLib.init();
-    rectAreaInited = true;
+const solidTrimCache = new Map<string, THREE.MeshStandardMaterial>();
+function getCachedTrimMat(color: number, roughness: number, metalness: number): THREE.MeshStandardMaterial {
+  const key = `${color}_${roughness}_${metalness}`;
+  let m = solidTrimCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color,
+      roughness,
+      metalness,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+    });
+    solidTrimCache.set(key, m);
   }
+  return m;
+}
+
+export function ensureRectAreaLightInit(): void {
+  // No-op: RectAreaLight LTC shader tables removed in favor of fast pooled PointLights
 }
 
 export interface SetBuildContext {
@@ -41,14 +54,14 @@ export class SetBuilder {
   public readonly tourKeyframes: TourKeyframe[] = [];
   public readonly mapWalls: MapWallSeg[] = [];
   public readonly dustSystems: Array<{ points: THREE.Points; baseY: Float32Array; phase: number; speed: number }> = [];
-  public readonly rectLights: THREE.RectAreaLight[] = [];
+  public readonly rectLights: THREE.PointLight[] = [];
   public readonly pointLights: THREE.PointLight[] = [];
   public readonly windowShafts: THREE.Mesh[] = [];
   public readonly models: ModelLibrary;
 
   constructor(ctx: SetBuildContext) {
-    ensureRectAreaLightInit();
     this.models = ctx.models;
+    this.group.userData.pooledLights = this.pointLights;
   }
 
   public addCollider(
@@ -144,14 +157,7 @@ export class SetBuilder {
     this.group.add(mesh);
 
     if (opts?.addBaseboard) {
-      const bbMat = new THREE.MeshStandardMaterial({
-        color: opts.baseboardColor ?? 0xf0ece3,
-        roughness: 0.45,
-        metalness: 0.04,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -2,
-      });
+      const bbMat = getCachedTrimMat(opts.baseboardColor ?? 0xf0ece3, 0.45, 0.04);
       const bb = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.04, len - 0.008), 0.14, thickness + 0.03), bbMat);
       bb.position.set(cx, baseY + 0.07, cz);
       bb.rotation.y = -angle;
@@ -160,14 +166,7 @@ export class SetBuilder {
     }
 
     if (opts?.crownColor !== undefined) {
-      const crMat = new THREE.MeshStandardMaterial({
-        color: opts.crownColor,
-        roughness: 0.5,
-        metalness: 0.04,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -2,
-      });
+      const crMat = getCachedTrimMat(opts.crownColor, 0.5, 0.04);
       const cr = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.04, len - 0.008), 0.12, thickness + 0.04), crMat);
       cr.position.set(cx, baseY + height - 0.06, cz);
       cr.rotation.y = -angle;
@@ -270,14 +269,7 @@ export class SetBuilder {
     // Crisp doorframe molding
     const dcx = x1 + ux * dCenter;
     const dcz = z1 + uz * dCenter;
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: opts?.trimColor ?? 0xf3eee6,
-      roughness: 0.42,
-      metalness: 0.05,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -2,
-    });
+    const trimMat = getCachedTrimMat(opts?.trimColor ?? 0xf3eee6, 0.42, 0.05);
     const frameGroup = new THREE.Group();
     frameGroup.position.set(dcx, baseY, dcz);
     frameGroup.rotation.y = -angle;
@@ -1054,25 +1046,29 @@ export class SetBuilder {
     return grp;
   }
 
-  /** Real physically-based RectAreaLight panel (ceiling troffer, window, TV glow) */
+  /** Soft fill light replacing expensive LTC RectAreaLight; pooled dynamically by SitcomEngine */
   public addRectLight(
     x: number,
     y: number,
     z: number,
-    w: number,
-    h: number,
+    _w: number,
+    _h: number,
     color: number,
     intensity: number,
     lookAt: [number, number, number]
-  ): THREE.RectAreaLight {
-    const light = new THREE.RectAreaLight(color, intensity * 0.44, w, h);
-    light.position.set(x, y, z);
-    light.lookAt(lookAt[0], lookAt[1], lookAt[2]);
-    this.group.add(light);
+  ): THREE.PointLight {
+    const dx = lookAt[0] - x;
+    const dy = lookAt[1] - y;
+    const dz = lookAt[2] - z;
+    const len = Math.max(0.001, Math.hypot(dx, dy, dz));
+    const light = new THREE.PointLight(color, intensity * 1.15, 16, 1.5);
+    light.position.set(x + (dx / len) * 0.4, y + (dy / len) * 0.4, z + (dz / len) * 0.4);
     this.rectLights.push(light);
+    this.pointLights.push(light);
     return light;
   }
 
+  /** Practical room fill light; pooled dynamically by SitcomEngine (zero per-fragment 14-light loop!) */
   public addPointLight(
     x: number,
     y: number,
@@ -1084,7 +1080,6 @@ export class SetBuilder {
   ): THREE.PointLight {
     const light = new THREE.PointLight(color, intensity, distance, decay);
     light.position.set(x, y, z);
-    this.group.add(light);
     this.pointLights.push(light);
     return light;
   }
@@ -1181,11 +1176,7 @@ export class SetBuilder {
   public updateCommon(dt: number, elapsed: number): void {
     for (const d of this.doors) d.update(dt);
     for (const sys of this.dustSystems) {
-      const attr = sys.points.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < sys.baseY.length; i++) {
-        attr.setY(i, sys.baseY[i] + Math.sin(elapsed * sys.speed + sys.phase + i * 0.7) * 0.14);
-      }
-      attr.needsUpdate = true;
+      sys.points.position.y = Math.sin(elapsed * sys.speed + sys.phase) * 0.12;
     }
   }
 }

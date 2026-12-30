@@ -133,6 +133,10 @@ export class SitcomEngine {
   // Interaction & UI state
   private readonly raycaster = new THREE.Raycaster();
   private readonly screenCenter = new THREE.Vector2(0, 0);
+  private readonly tmpVec3 = new THREE.Vector3();
+  private readonly lightPool: THREE.PointLight[] = [];
+  private lightPoolAccum = 0;
+  private raycastAccum = 0;
   private activeInteractable: InteractableProp | null = null;
   private inspectCard: InspectCardData | null = null;
   private drawerOpen = false;
@@ -185,6 +189,14 @@ export class SitcomEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.18, 85);
     this.camera.rotation.order = 'YXZ';
+    this.raycaster.far = 5.5;
+
+    // Permanent 4-light dynamic pool eliminates costly 14-light + RectAreaLight per-pixel shaders!
+    for (let i = 0; i < 4; i++) {
+      const pl = new THREE.PointLight(0xfff0d4, 0, 14, 2);
+      this.scene.add(pl);
+      this.lightPool.push(pl);
+    }
 
     // Choose safe initial quality (keep Ultra on real hardware GPUs, High default for snappy FPS)
     this.quality = 'high';
@@ -292,6 +304,7 @@ export class SitcomEngine {
     }
     this.onMemorabiliaFloor = sceneId === 'hub' && this.playerPos.y >= 3.2;
     this.syncCamera();
+    this.updateLightPool();
 
     // Bake static shadows + pre-compile shaders & warm GPU buffers BEHIND the loading curtain (zero room-entry hitch!)
     this.renderer.shadowMap.needsUpdate = true;
@@ -320,11 +333,12 @@ export class SitcomEngine {
     this.scene.fog = new THREE.FogExp2(set.fogColor[this.mood], set.fogDensity);
     this.scene.environment = this.envStudio.getEnvironment(set.id, this.mood);
     (this.scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity =
-      set.envIntensity[this.mood];
+      Math.min(1.18, set.envIntensity[this.mood] * 1.15);
     this.renderer.toneMappingExposure =
       set.colorGrade.exposure * (this.mood === 'day' ? 0.88 : this.mood === 'golden' ? 0.92 : 0.96);
     this.post.setColorGrade(set.colorGrade);
     set.applyMood(this.mood);
+    this.updateLightPool();
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -395,7 +409,7 @@ export class SitcomEngine {
     this.quality = q;
     this.renderer.shadowMap.type = q === 'ultra' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.post.setQuality(q);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'ultra' ? 1.35 : q === 'high' ? 1.0 : 0.85));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === 'ultra' ? 1.25 : q === 'high' ? 1.0 : 0.8));
     this.resize();
     this.renderer.shadowMap.needsUpdate = true;
     this.audio.playSfx('click');
@@ -697,12 +711,53 @@ export class SitcomEngine {
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
 
+  private updateLightPool(): void {
+    const src = (this.activeSet?.group.userData.pooledLights as THREE.PointLight[] | undefined) ?? [];
+    const camPos = this.camera.position;
+    const picked: Array<{ l: THREE.PointLight; score: number }> = [];
+    for (let i = 0; i < src.length; i++) {
+      const l = src[i];
+      if (l.intensity <= 0.01) continue;
+      const distSq = l.position.distanceToSquared(camPos);
+      const range = Math.max(5, l.distance || 12);
+      const score = distSq / (range * range);
+      if (picked.length < 4) {
+        picked.push({ l, score });
+        picked.sort((a, b) => a.score - b.score);
+      } else if (score < picked[3].score) {
+        picked[3] = { l, score };
+        picked.sort((a, b) => a.score - b.score);
+      }
+    }
+    for (let i = 0; i < this.lightPool.length; i++) {
+      const dst = this.lightPool[i];
+      const entry = picked[i];
+      if (entry) {
+        dst.position.copy(entry.l.position);
+        dst.color.copy(entry.l.color);
+        dst.intensity = entry.l.intensity;
+        dst.distance = entry.l.distance;
+        dst.decay = entry.l.decay;
+      } else {
+        dst.intensity = 0;
+      }
+    }
+  }
+
   private updateInteractionRaycast(): void {
     if (!this.activeSet || !this.started || this.drawerOpen || this.inspectCard || this.tourActive) {
       this.activeInteractable = null;
       return;
     }
-    const objects = this.activeSet.interactables.map((i) => i.object);
+    const camPos = this.camera.position;
+    const objects: THREE.Object3D[] = [];
+    for (const item of this.activeSet.interactables) {
+      item.object.getWorldPosition(this.tmpVec3);
+      const reach = (item.maxDistance ?? 3.6) + 2.5;
+      if (this.tmpVec3.distanceToSquared(camPos) <= reach * reach) {
+        objects.push(item.object);
+      }
+    }
     if (objects.length === 0) {
       this.activeInteractable = null;
       return;
@@ -760,7 +815,18 @@ export class SitcomEngine {
     } else {
       this.updatePlayer(physDt);
     }
-    this.updateInteractionRaycast();
+
+    this.raycastAccum += rawDt;
+    if (this.raycastAccum >= 0.1) {
+      this.raycastAccum = 0;
+      this.updateInteractionRaycast();
+    }
+
+    this.lightPoolAccum += rawDt;
+    if (this.lightPoolAccum >= 0.1) {
+      this.lightPoolAccum = 0;
+      this.updateLightPool();
+    }
 
     this.activeSet?.update(physDt, this.elapsed, this.mood);
     this.updateCornerMusic();
@@ -795,7 +861,7 @@ export class SitcomEngine {
     }
 
     this.hudAccum += rawDt;
-    if (this.hudAccum >= 1 / 15) {
+    if (this.hudAccum >= 1 / 6) {
       this.hudAccum = 0;
       this.emitHud();
     }
