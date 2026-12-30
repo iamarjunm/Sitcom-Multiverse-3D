@@ -4,7 +4,6 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import type { QualityLevel, SetColorGrade } from '@/types/sitcom';
 
@@ -59,12 +58,15 @@ const CinematicGradeShader = {
 export class PostProcessPipeline {
   private readonly composer: EffectComposer;
   private readonly renderPass: RenderPass;
-  private readonly gtaoPass: GTAOPass | null;
+  private gtaoPass: GTAOPass | null = null;
   private readonly bloomPass: UnrealBloomPass;
   private readonly gradePass: ShaderPass;
   private readonly outputPass: OutputPass;
-  private readonly smaaPass: SMAAPass;
   private quality: QualityLevel;
+  private sceneRef: THREE.Scene;
+  private cameraRef: THREE.PerspectiveCamera;
+  private width: number;
+  private height: number;
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -75,22 +77,48 @@ export class PostProcessPipeline {
     quality: QualityLevel
   ) {
     this.quality = quality;
-    const rt = new THREE.WebGLRenderTarget(Math.max(1, width), Math.max(1, height), {
+    this.sceneRef = scene;
+    this.cameraRef = camera;
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+
+    // Hardware MSAA on the WebGL2 composer target replaces the costly 3-pass SMAAPass
+    const rt = new THREE.WebGLRenderTarget(this.width, this.height, {
       type: THREE.HalfFloatType,
-      samples: quality === 'ultra' ? 2 : 0,
+      samples: quality === 'performance' ? 0 : 4,
     });
     this.composer = new EffectComposer(renderer, rt);
     const pr = quality === 'ultra' ? 1.35 : quality === 'high' ? 1.0 : 0.85;
     this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pr));
-    this.composer.setSize(width, height);
+    this.composer.setSize(this.width, this.height);
 
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
 
-    // Ground-Truth Ambient Occlusion (enabled on Ultra)
-    let gtao: GTAOPass | null = null;
+    // Lazy-allocate GTAOPass only when Ultra is active (saves boot shaders & GPU targets on High/Perf)
+    if (quality === 'ultra') {
+      this.ensureGtao();
+    }
+
+    // Half-resolution bloom delivers the same glow at ~4x lower GPU fill cost
+    const bw = Math.max(1, Math.round(this.width / 2));
+    const bh = Math.max(1, Math.round(this.height / 2));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(bw, bh), 0.28, 0.5, 0.94);
+    this.bloomPass.enabled = quality !== 'performance';
+    this.composer.addPass(this.bloomPass);
+
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
+
+    // Run display grading AFTER OutputPass so contrast pivots around true sRGB mid-gray
+    this.gradePass = new ShaderPass(CinematicGradeShader);
+    this.composer.addPass(this.gradePass);
+  }
+
+  private ensureGtao(): void {
+    if (this.gtaoPass) return;
     try {
-      gtao = new GTAOPass(scene, camera, width, height);
+      const gtao = new GTAOPass(this.sceneRef, this.cameraRef, this.width, this.height);
       gtao.output = GTAOPass.OUTPUT.Default;
       gtao.updateGtaoMaterial({
         radius: 0.42,
@@ -110,30 +138,17 @@ export class PostProcessPipeline {
         rings: 2,
         samples: 8,
       });
-      gtao.enabled = quality === 'ultra';
-      this.composer.addPass(gtao);
+      gtao.enabled = this.quality === 'ultra';
+      this.composer.insertPass(gtao, 1);
+      this.gtaoPass = gtao;
     } catch {
-      gtao = null;
+      this.gtaoPass = null;
     }
-    this.gtaoPass = gtao;
-
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.28, 0.5, 0.94);
-    this.bloomPass.enabled = quality !== 'performance';
-    this.composer.addPass(this.bloomPass);
-
-    this.outputPass = new OutputPass();
-    this.composer.addPass(this.outputPass);
-
-    // Run display grading AFTER OutputPass so contrast pivots around true sRGB mid-gray
-    this.gradePass = new ShaderPass(CinematicGradeShader);
-    this.composer.addPass(this.gradePass);
-
-    this.smaaPass = new SMAAPass(width, height);
-    this.smaaPass.enabled = quality !== 'performance';
-    this.composer.addPass(this.smaaPass);
   }
 
   public setScene(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    this.sceneRef = scene;
+    this.cameraRef = camera;
     this.renderPass.scene = scene;
     this.renderPass.camera = camera;
     if (this.gtaoPass) {
@@ -155,18 +170,21 @@ export class PostProcessPipeline {
     this.quality = quality;
     const pr = quality === 'ultra' ? 1.35 : quality === 'high' ? 1.0 : 0.85;
     this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pr));
+    if (quality === 'ultra') {
+      this.ensureGtao();
+    }
     if (this.gtaoPass) this.gtaoPass.enabled = quality === 'ultra';
     this.bloomPass.enabled = quality !== 'performance';
-    this.smaaPass.enabled = quality !== 'performance';
   }
 
   public resize(width: number, height: number): void {
-    const w = Math.max(1, width);
-    const h = Math.max(1, height);
-    this.composer.setSize(w, h);
-    this.bloomPass.setSize(w, h);
-    if (this.gtaoPass) this.gtaoPass.setSize(w, h);
-    this.smaaPass.setSize(w, h);
+    this.width = Math.max(1, width);
+    this.height = Math.max(1, height);
+    this.composer.setSize(this.width, this.height);
+    const bw = Math.max(1, Math.round(this.width / 2));
+    const bh = Math.max(1, Math.round(this.height / 2));
+    this.bloomPass.setSize(bw, bh);
+    if (this.gtaoPass) this.gtaoPass.setSize(this.width, this.height);
   }
 
   public render(): void {
@@ -174,6 +192,8 @@ export class PostProcessPipeline {
   }
 
   public dispose(): void {
+    this.gtaoPass?.dispose();
+    this.bloomPass.dispose();
     this.composer.dispose();
   }
 }

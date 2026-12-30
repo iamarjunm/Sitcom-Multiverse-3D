@@ -1060,8 +1060,8 @@ export function buildTbbtSet(ctx: SetBuildContext): BuiltSet {
   b.addBox(0.12, 2.35, 0.42, -7.82, 1.45, -5.25, makeFabricMat(0xf472b6, 0xfda4af, 0.9));
   // Iconic curvy turquoise dresser + lime/hot-pink lamp (tbbt_penny_dresser.glb)!
   b.spawnSolidModel('tbbt_penny_dresser', { position: [-7.5, 0, -4.45], rotationY: Math.PI / 2, scale: 1.04 }, { id: 'penny_dresser' });
-  // Green-and-white patterned bedroom accent chair facing dresser
-  const pennyBedChair = b.spawnSolidModel('armchair', { position: [-6.4, 0, -4.2], rotationY: -Math.PI * 0.65, scale: 0.85 }, { id: 'penny_bed_chair' });
+  // Green-and-white patterned bedroom accent chair facing dresser (clear of swinging bedroom door!)
+  const pennyBedChair = b.spawnSolidModel('armchair', { position: [-6.85, 0, -5.05], rotationY: -Math.PI * 0.65, scale: 0.85 }, { id: 'penny_bed_chair' });
   tintByMaterial(pennyBedChair, 'armchair_fabric', 0x65a30d);
   // Penny's bed (turquoise sheets + orange patchwork quilt + floral tapestry behind!)
   const pennyBed = b.spawnSolidModel('bed_frame', { position: [-4.22, 0, -5.25], rotationY: -Math.PI / 2 }, { id: 'penny_bed' });
@@ -2166,8 +2166,9 @@ export function buildTbbtSet(ctx: SetBuildContext): BuiltSet {
   b.addBookshelf(14.55, 0, 0.25, Math.PI, 1.48, 1.95, 0.36, 0x3b2618, true);
   b.addBox(0.46, 0.22, 0.28, 14.55, 1.12, 0.22, darkIronMat);
   b.addBox(0.28, 0.08, 0.02, 14.55, 1.12, 0.07, makeEmissiveMat(0x38bdf8, 1.25));
-  // Striped curtain accent on West wall + Leonard's grounded desk (walnut end panels + chair!) & cello
-  b.addBox(0.08, 2.35, 1.25, 17.04, 1.5, -0.05, makeFabricMat(0x8a3b2c, 0xc9a86a, 0.88));
+  // Accent curtains framing South-wall window niche (clear of ORBIT 1957 poster & nightstand!)
+  b.addBox(0.46, 2.25, 0.08, 14.95, 1.48, 0.45, makeFabricMat(0x8a3b2c, 0xc9a86a, 0.88));
+  b.addBox(0.46, 2.25, 0.08, 16.45, 1.48, 0.45, makeFabricMat(0x8a3b2c, 0xc9a86a, 0.88));
   b.addBox(1.45, 0.05, 0.62, 14.2, 0.74, -3.72, walnutMat, { collide: true });
   for (const lx of [13.54, 14.86]) {
     b.addBox(0.065, 0.72, 0.56, lx, 0.36, -3.72, darkWoodMat);
@@ -2238,7 +2239,7 @@ export function buildTbbtSet(ctx: SetBuildContext): BuiltSet {
     { position: { x: 13.0, y: 1.58, z: -5.2 }, lookAt: { x: 16.4, y: 1.28, z: -6.8 }, duration: 4.6, label: "Sheldon's DC Comic Bedroom" },
     { position: { x: 13.0, y: 1.58, z: -0.9 }, lookAt: { x: 16.4, y: 1.28, z: -2.0 }, duration: 4.6, label: "Leonard's Sci-Fi Bedroom" },
     { position: { x: -4.1, y: 1.6, z: 3.4 }, lookAt: { x: -8.2, y: 1.05, z: 0.4 }, duration: 4.6, label: "Penny's 4B — Living & Brick Bay" },
-    { position: { x: -4.4, y: 1.6, z: -3.55 }, lookAt: { x: -6.8, y: 1.18, z: -5.6 }, duration: 4.6, label: "Penny's Seafoam Bedroom & Lanterns" }
+    { position: { x: -3.72, y: 1.66, z: -3.45 }, lookAt: { x: -5.65, y: 1.58, z: -6.05 }, duration: 4.6, label: "Penny's Seafoam Bedroom & Lanterns" }
   );
 
   const applyMood = (mood: LightingMood) => {

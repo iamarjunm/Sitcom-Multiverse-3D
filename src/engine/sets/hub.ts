@@ -296,8 +296,9 @@ function addCuratorLectern(
       map: tex,
       emissive: new THREE.Color(0xffffff),
       emissiveMap: tex,
-      emissiveIntensity: 0.42,
-      roughness: 0.3,
+      emissiveIntensity: 0.24,
+      roughness: 0.78,
+      metalness: 0.04,
     })
   );
   face.position.set(0, 0, 0.016);
@@ -1198,16 +1199,29 @@ export function buildHubSet(ctx: SetBuildContext): BuiltSet {
     frameGrp.position.set(opts.x, opts.y, opts.z);
     frameGrp.rotation.y = opts.rotY;
 
-    const outer = new THREE.Mesh(
-      new THREE.BoxGeometry(matW + 0.08, matH + 0.08, 0.05),
-      makeWoodMat('walnut', 1, 1, 0.42, 0.15)
-    );
-    const goldLip = new THREE.Mesh(new THREE.BoxGeometry(matW + 0.02, matH + 0.02, 0.055), brassMat);
+    // Solid walnut backing board + hollow 4-bar brass border (ZERO overlapping slab behind the photo!)
+    const backingMat = makeWoodMat('walnut', 1, 1, 0.52, 0.08);
+    const outer = new THREE.Mesh(new THREE.BoxGeometry(matW + 0.08, matH + 0.08, 0.024), backingMat);
+    outer.position.set(0, 0, 0.0);
+    // 4 hollow perimeter brass lip rails (never spans behind the photo!)
+    const railThick = 0.022;
+    const railDepth = 0.032;
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(matW + 0.044, railThick, railDepth), brassMat);
+    topBar.position.set(0, matH / 2 + railThick / 2, 0.024);
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(matW + 0.044, railThick, railDepth), brassMat);
+    botBar.position.set(0, -matH / 2 - railThick / 2, 0.024);
+    const leftBar = new THREE.Mesh(new THREE.BoxGeometry(railThick, matH, railDepth), brassMat);
+    leftBar.position.set(-matW / 2 - railThick / 2, 0, 0.024);
+    const rightBar = new THREE.Mesh(new THREE.BoxGeometry(railThick, matH, railDepth), brassMat);
+    rightBar.position.set(matW / 2 + railThick / 2, 0, 0.024);
+
+    // Ivory museum mat board clearly separated in front of backing (+2cm clearance before photo!)
     const matBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(matW, matH, 0.06),
-      new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.9 })
+      new THREE.PlaneGeometry(matW, matH),
+      new THREE.MeshStandardMaterial({ color: 0xf4f0e6, roughness: 0.92, metalness: 0.0 })
     );
-    frameGrp.add(outer, goldLip, matBoard);
+    matBoard.position.set(0, 0, 0.022);
+    frameGrp.add(outer, topBar, botBar, leftBar, rightBar, matBoard);
 
     const tex = photoLoader.load(opts.url);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1216,14 +1230,17 @@ export function buildHubSet(ctx: SetBuildContext): BuiltSet {
       new THREE.PlaneGeometry(pw, ph),
       new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.48,
-        metalness: 0.02,
+        roughness: 0.72,
+        metalness: 0.0,
         emissive: new THREE.Color(0xffffff),
         emissiveMap: tex,
-        emissiveIntensity: 0.16,
+        emissiveIntensity: 0.24,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
       })
     );
-    photoPlane.position.set(0, 0.03, 0.033);
+    photoPlane.position.set(0, 0.03, 0.046);
     frameGrp.add(photoPlane);
 
     const capTex = createSignTexture(`museum_cap_${opts.url}`, 512, 48, (cctx, cw, ch) => {
@@ -1237,9 +1254,9 @@ export function buildHubSet(ctx: SetBuildContext): BuiltSet {
     });
     const capMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(matW - 0.06, 0.095),
-      new THREE.MeshStandardMaterial({ map: capTex, roughness: 0.45 })
+      new THREE.MeshStandardMaterial({ map: capTex, roughness: 0.65, metalness: 0.0 })
     );
-    capMesh.position.set(0, -matH / 2 + 0.058, 0.034);
+    capMesh.position.set(0, -matH / 2 + 0.058, 0.048);
     frameGrp.add(capMesh);
 
     b.group.add(frameGrp);
@@ -1354,11 +1371,11 @@ export function buildHubSet(ctx: SetBuildContext): BuiltSet {
       aspect: o.photo1.aspect,
       caption: o.photo1.caption,
       x: o.cx,
-      y: 6.02,
+      y: 6.26,
       z: wallZ + inward * 0.04,
       rotY,
       maxW: 1.85,
-      maxH: 1.15,
+      maxH: 1.05,
       accentStr: o.accentStr,
     });
     addCastPhotoFrame({

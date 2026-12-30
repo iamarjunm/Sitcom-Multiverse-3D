@@ -249,6 +249,8 @@ export function SitcomExperience() {
             onCycleMood={() => engineRef.current?.cycleMood()}
             onCycleQuality={cycleQuality}
             onToggleTour={() => engineRef.current?.toggleTour()}
+            onPrevTour={() => engineRef.current?.stepTour(-1)}
+            onNextTour={() => engineRef.current?.stepTour(1)}
             onTogglePhoto={() => engineRef.current?.togglePhotoMode()}
             onToggleMute={() => engineRef.current?.toggleMute()}
             onOpenMap={() => engineRef.current?.toggleDrawer()}

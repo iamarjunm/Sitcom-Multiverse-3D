@@ -821,7 +821,7 @@ export function buildOfficeSet(ctx: SetBuildContext): BuiltSet {
     c.fillText('EXIT', cw / 2, ch * 0.54);
   });
   const exitSignGrp = new THREE.Group();
-  exitSignGrp.position.set(-9.95, 2.86, 4.2);
+  exitSignGrp.position.set(-5.2, 2.94, 4.2);
   exitSignGrp.rotation.y = Math.PI / 2;
   const exitBox = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.24, 0.055), new THREE.MeshStandardMaterial({ color: 0xe6e4de, roughness: 0.42 }));
   const exitFaceF = new THREE.Mesh(
@@ -1087,16 +1087,16 @@ export function buildOfficeSet(ctx: SetBuildContext): BuiltSet {
   capMesh.receiveShadow = true;
   recDesk.add(capMesh);
 
-  // Lower interior honey-oak work desk surface (y = 0.74..0.78) + pedestals
+  // Lower interior honey-oak work desk surface (y = 0.74..0.78) strictly INSIDE the curved fascia wall!
   const workShape = new THREE.Shape();
-  workShape.moveTo(-0.75, 0.49);
-  workShape.lineTo(1.02, 0.49);
+  workShape.moveTo(-0.75, -0.34);
   workShape.lineTo(1.02, -0.34);
-  workShape.lineTo(-0.68, -0.34);
-  workShape.lineTo(-0.68, -0.84);
-  workShape.lineTo(-1.24, -0.84);
-  workShape.lineTo(-1.24, 0.15);
-  workShape.absarc(-0.75, 0.15, 0.49, -Math.PI, -Math.PI / 2, false);
+  workShape.lineTo(1.02, 0.34);
+  workShape.lineTo(-0.75, 0.34);
+  workShape.absarc(-0.75, 0.15, 0.49, -Math.PI / 2, -Math.PI, true);
+  workShape.lineTo(-1.24, 0.84);
+  workShape.lineTo(-0.68, 0.84);
+  workShape.lineTo(-0.68, 0.15);
   workShape.closePath();
   const workMesh = new THREE.Mesh(makeExtrudedRec(workShape, 0.042), honeyOakMat);
   workMesh.position.set(0, 0.738, 0);

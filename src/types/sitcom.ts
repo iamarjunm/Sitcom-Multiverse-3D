@@ -208,13 +208,13 @@ export interface ToastData {
 export type SitcomTrackId = 'office' | 'friends' | 'newgirl' | 'b99' | 'tbbt' | 'himym' | 'psych';
 
 export const SITCOM_TRACKS: Array<{ id: SitcomTrackId; show: string; title: string; accent: string }> = [
-  { id: 'office', show: 'The Office', title: 'Scranton Upright Groove', accent: '#3b82f6' },
-  { id: 'friends', show: 'Friends', title: 'Central Perk Pop Riff', accent: '#a855f7' },
-  { id: 'newgirl', show: 'New Girl', title: 'Loft 4D Ukulele Bounce', accent: '#10b981' },
-  { id: 'b99', show: 'Brooklyn 99', title: '99th Precinct Funk Brass', accent: '#38bdf8' },
-  { id: 'tbbt', show: 'Big Bang Theory', title: 'Pasadena Alt-Rock Synth', accent: '#f59e0b' },
-  { id: 'himym', show: 'HIMYM', title: 'MacLaren’s Ba-Ba-Ba Hook', accent: '#eab308' },
-  { id: 'psych', show: 'Psych', title: 'Santa Barbara Surf Organ', accent: '#22c55e' },
+  { id: 'office', show: 'The Office', title: 'Main Theme — The Scrantones', accent: '#3b82f6' },
+  { id: 'friends', show: 'Friends', title: "I'll Be There for You — The Rembrandts", accent: '#a855f7' },
+  { id: 'newgirl', show: 'New Girl', title: 'Hey Girl — Zooey Deschanel', accent: '#10b981' },
+  { id: 'b99', show: 'Brooklyn 99', title: 'Brooklyn Nine-Nine TV Theme', accent: '#38bdf8' },
+  { id: 'tbbt', show: 'Big Bang Theory', title: 'History of Everything — Barenaked Ladies', accent: '#f59e0b' },
+  { id: 'himym', show: 'HIMYM', title: 'Hey Beautiful — The Solids', accent: '#eab308' },
+  { id: 'psych', show: 'Psych', title: 'I Know You Know — Friendly Indians', accent: '#22c55e' },
 ];
 
 export interface HudSnapshot {

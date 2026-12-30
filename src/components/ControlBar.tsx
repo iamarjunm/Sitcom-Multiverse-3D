@@ -2,6 +2,8 @@
 
 import {
   Camera,
+  ChevronLeft,
+  ChevronRight,
   Compass,
   Home,
   Moon,
@@ -22,6 +24,8 @@ interface ControlBarProps {
   onCycleMood: () => void;
   onCycleQuality: () => void;
   onToggleTour: () => void;
+  onPrevTour?: () => void;
+  onNextTour?: () => void;
   onTogglePhoto: () => void;
   onToggleMute: () => void;
   onOpenMap: () => void;
@@ -36,6 +40,8 @@ export function ControlBar({
   onCycleMood,
   onCycleQuality,
   onToggleTour,
+  onPrevTour,
+  onNextTour,
   onTogglePhoto,
   onToggleMute,
   onOpenMap,
@@ -64,10 +70,20 @@ export function ControlBar({
         <Sparkles size={14} />
         <span>{qualLabel}</span>
       </button>
+      {tourActive && onPrevTour && (
+        <button className="ctrl-btn" onClick={(e) => { e.currentTarget.blur(); onPrevTour(); }} title="Previous Tour Stop ([)" aria-label="Previous Tour Stop">
+          <ChevronLeft size={14} />
+        </button>
+      )}
       <button className={`ctrl-btn ${tourActive ? 'active' : ''}`} onClick={(e) => { e.currentTarget.blur(); onToggleTour(); }} title="Cinematic Auto-Tour (C)">
         <Video size={14} />
         <span>Tour</span>
       </button>
+      {tourActive && onNextTour && (
+        <button className="ctrl-btn" onClick={(e) => { e.currentTarget.blur(); onNextTour(); }} title="Next Tour Stop (])" aria-label="Next Tour Stop">
+          <ChevronRight size={14} />
+        </button>
+      )}
       <button className="ctrl-btn" onClick={(e) => { e.currentTarget.blur(); onTogglePhoto(); }} title="Photo Mode (P)">
         <Camera size={14} />
         <span>Photo</span>

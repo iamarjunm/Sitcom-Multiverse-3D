@@ -168,7 +168,7 @@ export class SitcomEngine {
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -408,9 +408,30 @@ export class SitcomEngine {
     this.tourActive = !this.tourActive;
     this.tourIndex = 0;
     this.tourTime = 0;
-    if (this.tourActive && document.pointerLockElement === this.canvas) {
-      document.exitPointerLock();
+    if (this.tourActive) {
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock();
+      }
+      this.updateTour(0);
     }
+    this.audio.playSfx('click');
+    this.emitHud();
+  }
+
+  public stepTour(delta: number): void {
+    if (!this.activeSet || this.activeSet.tourKeyframes.length === 0) return;
+    const len = this.activeSet.tourKeyframes.length;
+    if (!this.tourActive) {
+      this.tourActive = true;
+      this.tourIndex = ((delta % len) + len) % len;
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock();
+      }
+    } else {
+      this.tourIndex = (((this.tourIndex + delta) % len) + len) % len;
+    }
+    this.tourTime = 0;
+    this.updateTour(0);
     this.audio.playSfx('click');
     this.emitHud();
   }
@@ -645,17 +666,19 @@ export class SitcomEngine {
     const frames = this.activeSet.tourKeyframes;
     if (frames.length === 0) return;
     let curr = frames[this.tourIndex % frames.length];
-    this.tourTime += dt;
-    let t = this.tourTime / curr.duration;
+    this.tourTime += Math.max(0, dt);
+    let t = curr.duration > 0 ? this.tourTime / curr.duration : 0;
     if (t >= 1) {
       this.tourIndex = (this.tourIndex + 1) % frames.length;
       this.tourTime = 0;
       t = 0;
       curr = frames[this.tourIndex % frames.length];
+      this.emitHud();
     }
+    t = Math.max(0, Math.min(1, t));
     const next = frames[(this.tourIndex + 1) % frames.length];
-    // Hold steadily on each labeled shot before smoothly gliding to the next
-    const p = Math.max(0, (t - 0.55) / 0.45);
+    // Hold steadily on each labeled shot (72%) before smoothly gliding to the next
+    const p = Math.max(0, (t - 0.72) / 0.28);
     const s = p * p * (3 - 2 * p);
     this.camera.position.set(
       curr.position.x + (next.position.x - curr.position.x) * s,
@@ -727,23 +750,24 @@ export class SitcomEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const dt = Math.min(0.033, (now - this.lastTime) / 1000);
+    const rawDt = Math.min(0.25, Math.max(0.001, (now - this.lastTime) / 1000));
+    const physDt = Math.min(0.05, rawDt);
     this.lastTime = now;
-    this.elapsed += dt;
+    this.elapsed += physDt;
 
     if (this.tourActive) {
-      this.updateTour(dt);
+      this.updateTour(rawDt);
     } else {
-      this.updatePlayer(dt);
+      this.updatePlayer(physDt);
     }
     this.updateInteractionRaycast();
 
-    this.activeSet?.update(dt, this.elapsed, this.mood);
+    this.activeSet?.update(physDt, this.elapsed, this.mood);
     this.updateCornerMusic();
 
     if (this.shadowBakeTimer > 0) {
-      this.shadowBakeTimer -= dt;
-      this.shadowBakeAccum += dt;
+      this.shadowBakeTimer -= rawDt;
+      this.shadowBakeAccum += rawDt;
       // Throttle shadow map rebuilds to ~8 Hz while doors animate (silky smooth FPS!)
       if (this.shadowBakeAccum >= 0.125 || this.shadowBakeTimer <= 0) {
         this.shadowBakeAccum = 0;
@@ -752,17 +776,17 @@ export class SitcomEngine {
     }
 
     if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
+      this.toastTimer -= rawDt;
       if (this.toastTimer <= 0) this.toast = null;
     }
     if (this.miniScoreTimer > 0) {
-      this.miniScoreTimer -= dt;
+      this.miniScoreTimer -= rawDt;
       if (this.miniScoreTimer <= 0) this.miniScoreBanner = null;
     }
 
     this.post.render();
 
-    this.fpsAccum += dt;
+    this.fpsAccum += rawDt;
     this.fpsFrames += 1;
     if (this.fpsAccum >= 0.5) {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
@@ -770,7 +794,7 @@ export class SitcomEngine {
       this.fpsFrames = 0;
     }
 
-    this.hudAccum += dt;
+    this.hudAccum += rawDt;
     if (this.hudAccum >= 1 / 15) {
       this.hudAccum = 0;
       this.emitHud();
@@ -794,7 +818,7 @@ export class SitcomEngine {
       showBadge: this.activeSet?.showBadge ?? meta.badge,
       accent: this.activeSet?.accent ?? meta.accent,
       zoneName: this.getCurrentZoneName(),
-      floorLabel: this.playerPos.y > 2.2 ? 'FLOOR 2' : 'FLOOR 1',
+      floorLabel: (this.tourActive ? this.camera.position.y : this.playerPos.y) > 2.2 ? 'FLOOR 2' : 'FLOOR 1',
       mood: this.mood,
       quality: this.quality,
       pointerLocked: this.pointerLocked,
@@ -862,6 +886,10 @@ export class SitcomEngine {
       this.cycleMood();
     } else if (code === 'KeyC') {
       this.toggleTour();
+    } else if (code === 'BracketLeft' && this.tourActive) {
+      this.stepTour(-1);
+    } else if (code === 'BracketRight' && this.tourActive) {
+      this.stepTour(1);
     } else if (code === 'KeyP') {
       this.togglePhotoMode();
     } else if (code === 'KeyX') {

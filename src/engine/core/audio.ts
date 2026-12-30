@@ -8,7 +8,7 @@ const THEME_FILES: Record<SitcomTrackId, string> = {
   friends: '/audio/themes/friends.m4a',
   newgirl: '/audio/themes/newgirl.m4a',
   b99: '/audio/themes/b99.mp3',
-  tbbt: '/audio/themes/tbbt.m4a',
+  tbbt: '/audio/themes/tbbt.mp3',
   himym: '/audio/themes/himym.m4a',
   psych: '/audio/themes/psych.mp3',
 };
