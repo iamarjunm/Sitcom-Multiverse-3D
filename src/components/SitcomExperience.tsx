@@ -15,6 +15,26 @@ import { StageMapDrawer } from './StageMapDrawer';
 import { Minimap } from './Minimap';
 import { ControlBar } from './ControlBar';
 import { UniverseLoader } from './UniverseLoader';
+import { AvatarCustomizerModal } from './AvatarCustomizerModal';
+import { OnlineConnectModal, OnlineHud } from './OnlineOverlay';
+import {
+  DEFAULT_AVATAR_MALE,
+  loadSavedAvatar,
+  saveLocalAvatar,
+  type AvatarConfig,
+  type EmoteId,
+  type OnlineModeState,
+  type RemotePlayerData,
+} from '@/types/multiplayer';
+import {
+  isFirebaseConfigured,
+  loadUserAvatarFromFirestore,
+  saveUserAvatarToFirestore,
+  signInGoogle,
+  signInGuest,
+  signOutOnline,
+} from '@/lib/firebase';
+import { MultiplayerClient } from '@/engine/multiplayer/MultiplayerClient';
 
 const INITIAL_HUD: HudSnapshot = {
   ready: false,
@@ -54,24 +74,174 @@ const INITIAL_HUD: HudSnapshot = {
   musicTrack: null,
   musicAutoCorner: true,
   onMemorabiliaFloor: false,
+  thirdPerson: true,
 };
 
 export function SitcomExperience() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<SitcomEngine | null>(null);
+  const mpClientRef = useRef<MultiplayerClient | null>(null);
+  const uidRef = useRef<string | null>(null);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [jukeboxOpen, setJukeboxOpen] = useState(false);
+
+  const [avatar, setAvatar] = useState<AvatarConfig>(DEFAULT_AVATAR_MALE);
+  const [customizerOpen, setCustomizerOpen] = useState(false);
+  const [onlineModalOpen, setOnlineModalOpen] = useState(false);
+  const [onlineStatus, setOnlineStatus] = useState<OnlineModeState>('solo');
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [roomCode, setRoomCode] = useState('PUBLIC');
+  const [peers, setPeers] = useState<RemotePlayerData[]>([]);
+  const firebaseReady = isFirebaseConfigured();
+
+  useEffect(() => {
+    const saved = loadSavedAvatar();
+    setAvatar(saved);
+    engineRef.current?.setLocalAvatar(saved);
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setModalPaused(customizerOpen || onlineModalOpen);
+  }, [customizerOpen, onlineModalOpen]);
+
+  useEffect(() => {
+    if (onlineStatus !== 'online' || !mpClientRef.current) return;
+    const timer = window.setInterval(() => {
+      const engine = engineRef.current;
+      const client = mpClientRef.current;
+      if (engine && client && client.isConnected()) {
+        client.pushLocalPose(engine.getLocalPose());
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [onlineStatus]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const engine = new SitcomEngine(canvas, (snap) => setHud(snap));
     engineRef.current = engine;
+    engine.setLocalAvatar(loadSavedAvatar());
     return () => {
+      void mpClientRef.current?.disconnect();
+      mpClientRef.current = null;
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  const handleSaveAvatar = (next: AvatarConfig) => {
+    setAvatar(next);
+    saveLocalAvatar(next);
+    engineRef.current?.setLocalAvatar(next);
+    setCustomizerOpen(false);
+    const uid = uidRef.current;
+    if (uid && onlineStatus === 'online') {
+      void saveUserAvatarToFirestore(uid, next, hud.eggsFound);
+      const engine = engineRef.current;
+      if (engine && mpClientRef.current) {
+        mpClientRef.current.updateAvatar(next, engine.getLocalPose());
+      }
+    }
+    engineRef.current?.showToast('Avatar Saved', `${next.displayName} (${next.gender}) updated.`, 2.4);
+  };
+
+  const connectMultiplayer = async (uid: string, displayName: string, targetRoom: string) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    uidRef.current = uid;
+    const cloudAvatar = await loadUserAvatarFromFirestore(uid);
+    const activeAvatar = cloudAvatar
+      ? { ...cloudAvatar, displayName: displayName || cloudAvatar.displayName }
+      : { ...avatar, displayName: displayName || avatar.displayName };
+    setAvatar(activeAvatar);
+    saveLocalAvatar(activeAvatar);
+    engine.setLocalAvatar(activeAvatar);
+    void saveUserAvatarToFirestore(uid, activeAvatar, hud.eggsFound);
+
+    if (!mpClientRef.current) {
+      mpClientRef.current = new MultiplayerClient(activeAvatar, (list) => {
+        setPeers(list);
+        engineRef.current?.setRemotePlayers(list);
+      });
+    } else {
+      mpClientRef.current.updateAvatar(activeAvatar, engine.getLocalPose());
+    }
+    await mpClientRef.current.connect(uid, targetRoom, engine.getLocalPose());
+    const normalized = mpClientRef.current.getRoomCode();
+    setRoomCode(normalized);
+    setOnlineStatus('online');
+    setOnlineModalOpen(false);
+    if (!hud.started) {
+      engine.startExperience('hub');
+    }
+    if (!hud.thirdPerson) {
+      engine.toggleThirdPerson();
+    }
+    engine.showToast('ONLINE LIVE', `Joined room ${normalized}. Friends in this room appear live!`, 3.6);
+  };
+
+  const handleJoinGuest = async (name: string, targetRoom: string) => {
+    setOnlineError(null);
+    setOnlineStatus('connecting');
+    try {
+      const user = await signInGuest(name);
+      await connectMultiplayer(user.uid, name, targetRoom);
+    } catch (err) {
+      setOnlineStatus('error');
+      setOnlineError(err instanceof Error ? err.message : 'Could not sign in as guest.');
+    }
+  };
+
+  const handleJoinGoogle = async (targetRoom: string) => {
+    setOnlineError(null);
+    setOnlineStatus('connecting');
+    try {
+      const user = await signInGoogle();
+      await connectMultiplayer(user.uid, user.displayName || avatar.displayName || 'Player', targetRoom);
+    } catch (err) {
+      setOnlineStatus('error');
+      setOnlineError(err instanceof Error ? err.message : 'Google sign-in failed.');
+    }
+  };
+
+  const handleSwitchRoom = async (nextRoom: string) => {
+    const client = mpClientRef.current;
+    const engine = engineRef.current;
+    const uid = uidRef.current;
+    if (!client || !engine || !uid) return;
+    await client.connect(uid, nextRoom, engine.getLocalPose());
+    setRoomCode(client.getRoomCode());
+    engine.showToast('Room Switched', `Now in room ${client.getRoomCode()}.`, 2.2);
+  };
+
+  const handleDisconnectOnline = async () => {
+    await mpClientRef.current?.disconnect();
+    await signOutOnline().catch(() => {});
+    uidRef.current = null;
+    setPeers([]);
+    engineRef.current?.setRemotePlayers([]);
+    setOnlineStatus('solo');
+    engineRef.current?.showToast('Solo Mode', 'Disconnected from online room.', 2.0);
+  };
+
+  const handleEmote = (emote: EmoteId) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.triggerLocalEmote(emote);
+    if (onlineStatus === 'online' && mpClientRef.current) {
+      mpClientRef.current.sendEmote(emote, engine.getLocalPose());
+    }
+  };
+
+  const handleSendChat = (text: string) => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.sendLocalChatBubble(text);
+    if (onlineStatus === 'online' && mpClientRef.current) {
+      mpClientRef.current.sendChat(text, engine.getLocalPose());
+    }
+  };
 
   const cycleQuality = () => {
     const next: QualityLevel =
@@ -101,6 +271,8 @@ export function SitcomExperience() {
           loadProgress={hud.loadProgress}
           loadStage={hud.loadStage}
           onLaunch={(target) => engineRef.current?.startExperience(target)}
+          onOpenOnline={() => setOnlineModalOpen(true)}
+          onOpenCustomizer={() => setCustomizerOpen(true)}
         />
       )}
 
@@ -235,17 +407,33 @@ export function SitcomExperience() {
           <div className="glass-panel controls-hint">
             <span><kbd>WASD</kbd> Walk</span>
             <span><kbd>Shift</kbd> Sprint</span>
-            <span><kbd>Drag</kbd> / Click Look</span>
+            <span><kbd>V</kbd> 3P Avatar</span>
             <span><kbd>E</kbd> Interact</span>
             <span><kbd>M</kbd> Sets</span>
             <span><kbd>X</kbd> Crouch</span>
           </div>
+
+          {onlineStatus === 'online' && (
+            <OnlineHud
+              roomCode={roomCode}
+              activeScene={hud.activeScene}
+              peers={peers}
+              onSwitchRoom={(code) => void handleSwitchRoom(code)}
+              onJoinPeerSet={(target) => void engineRef.current?.portalTo(target)}
+              onEmote={handleEmote}
+              onSendChat={handleSendChat}
+              onDisconnect={() => void handleDisconnectOnline()}
+              onOpenCustomizer={() => setCustomizerOpen(true)}
+            />
+          )}
 
           <ControlBar
             mood={hud.mood}
             quality={hud.quality}
             tourActive={hud.tourActive}
             muted={hud.muted}
+            thirdPerson={hud.thirdPerson}
+            isOnline={onlineStatus === 'online'}
             onCycleMood={() => engineRef.current?.cycleMood()}
             onCycleQuality={cycleQuality}
             onToggleTour={() => engineRef.current?.toggleTour()}
@@ -253,6 +441,9 @@ export function SitcomExperience() {
             onNextTour={() => engineRef.current?.stepTour(1)}
             onTogglePhoto={() => engineRef.current?.togglePhotoMode()}
             onToggleMute={() => engineRef.current?.toggleMute()}
+            onToggleThirdPerson={() => engineRef.current?.toggleThirdPerson()}
+            onOpenCustomizer={() => setCustomizerOpen(true)}
+            onOpenOnline={() => setOnlineModalOpen(true)}
             onOpenMap={() => engineRef.current?.toggleDrawer()}
             onGoHub={() => void engineRef.current?.portalTo('hub')}
           />
@@ -338,6 +529,38 @@ export function SitcomExperience() {
           eggsTotal={hud.eggsTotal}
           onSelect={(target) => void engineRef.current?.portalTo(target)}
           onClose={() => engineRef.current?.toggleDrawer()}
+        />
+      )}
+
+      {/* Blender 5.3 Avatar Customizer */}
+      {customizerOpen && (
+        <AvatarCustomizerModal
+          initial={avatar}
+          onSave={handleSaveAvatar}
+          onClose={() => setCustomizerOpen(false)}
+        />
+      )}
+
+      {/* Firebase Online Connect / Setup Modal */}
+      {onlineModalOpen && (
+        <OnlineConnectModal
+          configured={firebaseReady}
+          status={onlineStatus}
+          errorMsg={onlineError}
+          defaultName={avatar.displayName}
+          defaultRoom={roomCode}
+          onJoinGuest={(name, room) => void handleJoinGuest(name, room)}
+          onJoinGoogle={(room) => void handleJoinGoogle(room)}
+          onOpenCustomizer={() => {
+            setOnlineModalOpen(false);
+            setCustomizerOpen(true);
+          }}
+          onTryLocal3P={() => {
+            setOnlineModalOpen(false);
+            if (!hud.started) engineRef.current?.startExperience('hub');
+            if (!hud.thirdPerson) engineRef.current?.toggleThirdPerson();
+          }}
+          onClose={() => setOnlineModalOpen(false)}
         />
       )}
     </div>

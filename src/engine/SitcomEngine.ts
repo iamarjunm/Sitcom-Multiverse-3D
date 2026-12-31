@@ -20,6 +20,13 @@ import { EnvironmentStudio } from './core/environment';
 import { PostProcessPipeline } from './core/postprocessing';
 import { StudioAudio } from './core/audio';
 import {
+  avatarFingerprint,
+  type AvatarConfig,
+  type EmoteId,
+  type RemotePlayerData,
+} from '@/types/multiplayer';
+import { animateAvatarRig, buildAvatarRig, type AvatarRig } from './multiplayer/AvatarBuilder';
+import {
   GRAVITY,
   JUMP_SPEED,
   PLAYER_EYE_CROUCH,
@@ -147,6 +154,30 @@ export class SitcomEngine {
   private musicAutoCorner = true;
   private manualTrackOverride: SitcomTrackId | null = null;
   private onMemorabiliaFloor = false;
+  private modalPaused = false;
+  private thirdPerson = true;
+  private localSpeed = 0;
+  private localEmote: EmoteId = 'none';
+  private localEmoteTimer = 0;
+  private localAvatarConfig: AvatarConfig | null = null;
+  private localAvatarRig: AvatarRig | null = null;
+  private localAvatarGen = 0;
+  private readonly remoteGroup = new THREE.Group();
+  private latestPeers: RemotePlayerData[] = [];
+  private readonly remoteEntries = new Map<
+    string,
+    {
+      data: RemotePlayerData;
+      fp: string;
+      rig: AvatarRig | null;
+      loading: boolean;
+      curX: number;
+      curY: number;
+      curZ: number;
+      curYaw: number;
+      lastChatSeq: number;
+    }
+  >();
   private eggsFound = new Set<string>();
   private miniScores = new Map<string, number>();
   private miniScoreBanner: { label: string; value: number } | null = null;
@@ -187,6 +218,7 @@ export class SitcomEngine {
     this.renderer.setSize(width, height, false);
 
     this.scene = new THREE.Scene();
+    this.scene.add(this.remoteGroup);
     this.camera = new THREE.PerspectiveCamera(62, width / height, 0.18, 85);
     this.camera.rotation.order = 'YXZ';
     this.raycaster.far = 5.5;
@@ -303,6 +335,7 @@ export class SitcomEngine {
       this.audio.stopTheme();
     }
     this.onMemorabiliaFloor = sceneId === 'hub' && this.playerPos.y >= 3.2;
+    this.reconcileRemotePlayers();
     this.syncCamera();
     this.updateLightPool();
 
@@ -347,10 +380,13 @@ export class SitcomEngine {
     this.started = true;
     this.drawerOpen = false;
     this.audio.playSfx('chime');
+    if (this.thirdPerson && !this.localAvatarRig && this.localAvatarConfig) {
+      void this.rebuildLocalAvatar(this.localAvatarConfig);
+    }
     if (spawnId !== 'hub') {
       void this.portalTo(spawnId);
     } else {
-      this.showToast('STAGE 99 OPEN', 'Walk to any of the 6 glowing doors, or press M for the Stage Map.', 4.0);
+      this.showToast('STAGE 99 OPEN', 'Walk to any of the 7 glowing doors, or press V for 1P/3P and M for Sets.', 4.0);
     }
     this.emitHud();
   }
@@ -507,6 +543,204 @@ export class SitcomEngine {
     this.emitHud();
   }
 
+  public setModalPaused(paused: boolean): void {
+    this.modalPaused = paused;
+    if (paused) {
+      this.keys.clear();
+      this.dragging = false;
+      this.localSpeed = 0;
+      if (document.pointerLockElement === this.canvas) {
+        document.exitPointerLock();
+      }
+    }
+  }
+
+  public setLocalAvatar(config: AvatarConfig): void {
+    this.localAvatarConfig = config;
+    if (this.thirdPerson || this.localAvatarRig) {
+      void this.rebuildLocalAvatar(config);
+    }
+  }
+
+  private async rebuildLocalAvatar(config: AvatarConfig): Promise<void> {
+    const gen = ++this.localAvatarGen;
+    try {
+      const rig = await buildAvatarRig(config, { showNameplate: false });
+      if (this.disposed || gen !== this.localAvatarGen) {
+        rig.dispose();
+        return;
+      }
+      if (this.localAvatarRig) {
+        this.scene.remove(this.localAvatarRig.root);
+        this.localAvatarRig.dispose();
+      }
+      this.localAvatarRig = rig;
+      rig.root.visible = this.thirdPerson && !this.tourActive;
+      this.scene.add(rig.root);
+      this.syncCamera();
+    } catch (err) {
+      console.warn('[Stage99] Failed to load local Blender avatar:', err);
+    }
+  }
+
+  public toggleThirdPerson(): void {
+    this.thirdPerson = !this.thirdPerson;
+    if (this.thirdPerson && !this.localAvatarRig && this.localAvatarConfig) {
+      void this.rebuildLocalAvatar(this.localAvatarConfig);
+    }
+    if (this.localAvatarRig) {
+      this.localAvatarRig.root.visible = this.thirdPerson && !this.tourActive;
+    }
+    this.syncCamera();
+    this.audio.playSfx('click');
+    this.showToast(
+      this.thirdPerson ? '3rd-Person Avatar View' : '1st-Person View',
+      this.thirdPerson ? 'Press V anytime to return to 1st-person.' : 'Back inside the character lens.',
+      1.8
+    );
+    this.emitHud();
+  }
+
+  public triggerLocalEmote(emote: EmoteId): void {
+    this.localEmote = emote;
+    this.localEmoteTimer = emote === 'none' ? 0 : 3.4;
+  }
+
+  public sendLocalChatBubble(text: string): void {
+    this.localAvatarRig?.setChat(text);
+  }
+
+  public getLocalPose(): { sceneId: SceneId; x: number; y: number; z: number; yaw: number; speed: number } {
+    return {
+      sceneId: this.activeSceneId,
+      x: this.playerPos.x,
+      y: this.playerPos.y,
+      z: this.playerPos.z,
+      yaw: this.yaw + Math.PI,
+      speed: this.localSpeed,
+    };
+  }
+
+  public setRemotePlayers(peers: RemotePlayerData[]): void {
+    this.latestPeers = peers;
+    this.reconcileRemotePlayers();
+  }
+
+  private reconcileRemotePlayers(): void {
+    const visibleIds = new Set<string>();
+    for (const p of this.latestPeers) {
+      if (p.sceneId !== this.activeSceneId) continue;
+      visibleIds.add(p.uid);
+      const fp = avatarFingerprint(p.avatar);
+      const existing = this.remoteEntries.get(p.uid);
+      if (existing) {
+        existing.data = p;
+        if (existing.rig && p.chatSeq && p.chatSeq !== existing.lastChatSeq) {
+          existing.lastChatSeq = p.chatSeq;
+          existing.rig.setChat(p.chat ?? '');
+        }
+        if (existing.fp !== fp && !existing.loading) {
+          existing.fp = fp;
+          existing.loading = true;
+          const uid = p.uid;
+          void buildAvatarRig(
+            { ...p.avatar, displayName: p.name },
+            { showNameplate: true, accent: SCENE_META[p.sceneId]?.accent ?? '#f6b73c' }
+          )
+            .then((rig) => {
+              const cur = this.remoteEntries.get(uid);
+              if (!cur || this.disposed || cur.fp !== fp) {
+                rig.dispose();
+                return;
+              }
+              if (cur.rig) {
+                this.remoteGroup.remove(cur.rig.root);
+                cur.rig.dispose();
+              }
+              cur.rig = rig;
+              cur.loading = false;
+              rig.root.position.set(cur.curX, cur.curY, cur.curZ);
+              rig.root.rotation.y = cur.curYaw;
+              this.remoteGroup.add(rig.root);
+            })
+            .catch(() => {
+              const cur = this.remoteEntries.get(uid);
+              if (cur) cur.loading = false;
+            });
+        }
+      } else {
+        const entry = {
+          data: p,
+          fp,
+          rig: null as AvatarRig | null,
+          loading: true,
+          curX: p.x,
+          curY: p.y,
+          curZ: p.z,
+          curYaw: p.yaw,
+          lastChatSeq: p.chatSeq ?? 0,
+        };
+        this.remoteEntries.set(p.uid, entry);
+        const uid = p.uid;
+        void buildAvatarRig(
+          { ...p.avatar, displayName: p.name },
+          { showNameplate: true, accent: SCENE_META[p.sceneId]?.accent ?? '#f6b73c' }
+        )
+          .then((rig) => {
+            const cur = this.remoteEntries.get(uid);
+            if (!cur || this.disposed || cur.fp !== fp) {
+              rig.dispose();
+              return;
+            }
+            cur.rig = rig;
+            cur.loading = false;
+            rig.root.position.set(cur.curX, cur.curY, cur.curZ);
+            rig.root.rotation.y = cur.curYaw;
+            this.remoteGroup.add(rig.root);
+          })
+          .catch(() => {
+            const cur = this.remoteEntries.get(uid);
+            if (cur) cur.loading = false;
+          });
+      }
+    }
+
+    for (const [uid, entry] of this.remoteEntries.entries()) {
+      if (!visibleIds.has(uid)) {
+        if (entry.rig) {
+          this.remoteGroup.remove(entry.rig.root);
+          entry.rig.dispose();
+        }
+        this.remoteEntries.delete(uid);
+      }
+    }
+  }
+
+  private updateAvatars(dt: number): void {
+    if (this.localEmoteTimer > 0) {
+      this.localEmoteTimer -= dt;
+      if (this.localEmoteTimer <= 0) this.localEmote = 'none';
+    }
+    if (this.localAvatarRig && this.localAvatarRig.root.visible) {
+      animateAvatarRig(this.localAvatarRig, dt, this.elapsed, this.localSpeed, this.localEmote);
+    }
+
+    const alpha = 1 - Math.exp(-12 * Math.max(0.001, dt));
+    for (const entry of this.remoteEntries.values()) {
+      entry.curX += (entry.data.x - entry.curX) * alpha;
+      entry.curY += (entry.data.y - entry.curY) * alpha;
+      entry.curZ += (entry.data.z - entry.curZ) * alpha;
+      let dYaw = entry.data.yaw - entry.curYaw;
+      dYaw = Math.atan2(Math.sin(dYaw), Math.cos(dYaw));
+      entry.curYaw += dYaw * alpha;
+      if (entry.rig) {
+        entry.rig.root.position.set(entry.curX, entry.curY, entry.curZ);
+        entry.rig.root.rotation.y = entry.curYaw;
+        animateAvatarRig(entry.rig, dt, this.elapsed, entry.data.speed, entry.data.emote);
+      }
+    }
+  }
+
   private getTrackForZone(zoneName: string): SitcomTrackId | null {
     if (!zoneName.startsWith('Memorabilia')) return null;
     if (zoneName.includes('Office')) return 'office';
@@ -594,7 +828,8 @@ export class SitcomEngine {
   }
 
   private updatePlayer(dt: number): void {
-    if (!this.activeSet || !this.started || this.drawerOpen || this.inspectCard || this.tourActive || this.transitioning) {
+    if (!this.activeSet || !this.started || this.drawerOpen || this.inspectCard || this.tourActive || this.transitioning || this.modalPaused) {
+      this.localSpeed = 0;
       return;
     }
 
@@ -622,6 +857,9 @@ export class SitcomEngine {
     if (mag > 0.001) {
       mx = (mx / mag) * speed;
       mz = (mz / mag) * speed;
+      this.localSpeed = speed;
+    } else {
+      this.localSpeed = 0;
     }
 
     // Sub-step horizontal collision for zero wall/door tunneling
@@ -707,6 +945,28 @@ export class SitcomEngine {
   }
 
   private syncCamera(bobY = 0): void {
+    if (this.thirdPerson && !this.tourActive && this.localAvatarRig) {
+      this.localAvatarRig.root.visible = true;
+      this.localAvatarRig.root.position.set(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+      this.localAvatarRig.root.rotation.y = this.yaw + Math.PI;
+      const dist = 2.35;
+      const sx = Math.sin(this.yaw);
+      const cz = Math.cos(this.yaw);
+      let cx = this.playerPos.x + sx * dist;
+      let czPos = this.playerPos.z + cz * dist;
+      const cy = Math.max(this.playerPos.y + 0.55, this.playerPos.y + 1.72 - Math.sin(this.pitch) * 1.15);
+      const bounds = this.activeSet?.mapBounds;
+      if (bounds) {
+        cx = Math.max(bounds.minX + 0.4, Math.min(bounds.maxX - 0.4, cx));
+        czPos = Math.max(bounds.minZ + 0.4, Math.min(bounds.maxZ - 0.4, czPos));
+      }
+      this.camera.position.set(cx, cy, czPos);
+      this.camera.lookAt(this.playerPos.x, this.playerPos.y + 1.38, this.playerPos.z);
+      return;
+    }
+    if (this.localAvatarRig) {
+      this.localAvatarRig.root.visible = false;
+    }
     this.camera.position.set(this.playerPos.x, this.playerPos.y + this.eyeHeight + bobY, this.playerPos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
   }
@@ -829,6 +1089,7 @@ export class SitcomEngine {
     }
 
     this.activeSet?.update(physDt, this.elapsed, this.mood);
+    this.updateAvatars(physDt);
     this.updateCornerMusic();
 
     if (this.shadowBakeTimer > 0) {
@@ -917,6 +1178,7 @@ export class SitcomEngine {
       musicTrack: this.audio.getCurrentTheme(),
       musicAutoCorner: this.musicAutoCorner,
       onMemorabiliaFloor: this.onMemorabiliaFloor,
+      thirdPerson: this.thirdPerson,
     });
   }
 
@@ -931,6 +1193,8 @@ export class SitcomEngine {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    const tag = (document.activeElement?.tagName ?? '').toUpperCase();
+    if (this.modalPaused || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     const code = e.code;
     if (code === 'Tab') {
       e.preventDefault();
@@ -962,6 +1226,8 @@ export class SitcomEngine {
       this.crouching = !this.crouching;
     } else if (code === 'KeyH') {
       void this.portalTo('hub');
+    } else if (code === 'KeyV') {
+      this.toggleThirdPerson();
     } else if (code === 'Escape') {
       if (this.inspectCard) this.closeInspect();
       else if (this.drawerOpen) this.toggleDrawer();
@@ -1040,6 +1306,18 @@ export class SitcomEngine {
     }
     this.setCache.clear();
     this.activeSet = null;
+    if (this.localAvatarRig) {
+      this.scene.remove(this.localAvatarRig.root);
+      this.localAvatarRig.dispose();
+      this.localAvatarRig = null;
+    }
+    for (const entry of this.remoteEntries.values()) {
+      if (entry.rig) {
+        this.remoteGroup.remove(entry.rig.root);
+        entry.rig.dispose();
+      }
+    }
+    this.remoteEntries.clear();
     this.envStudio.dispose();
     this.post.dispose();
     this.models.dispose();

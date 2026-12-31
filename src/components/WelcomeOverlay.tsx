@@ -1,6 +1,6 @@
 'use client';
 
-import { Clapperboard, Play, Sparkles } from 'lucide-react';
+import { Clapperboard, Globe, Play, Sparkles, User } from 'lucide-react';
 import type { SpawnLocationId } from '@/types/sitcom';
 
 interface WelcomeOverlayProps {
@@ -8,6 +8,8 @@ interface WelcomeOverlayProps {
   loadProgress: number;
   loadStage: string;
   onLaunch: (target: SpawnLocationId) => void;
+  onOpenOnline: () => void;
+  onOpenCustomizer: () => void;
 }
 
 const SHOW_CARDS: Array<{
@@ -30,6 +32,8 @@ export function WelcomeOverlay({
   loadProgress,
   loadStage,
   onLaunch,
+  onOpenOnline,
+  onOpenCustomizer,
 }: WelcomeOverlayProps) {
   return (
     <div className="welcome-overlay">
@@ -80,10 +84,18 @@ export function WelcomeOverlay({
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 6 }}>
             <button className="launch-btn" onClick={() => onLaunch('hub')}>
               <Play size={16} fill="currentColor" />
-              <span>Enter Stage 99 Lobby</span>
+              <span>Enter Stage 99 (Solo)</span>
+            </button>
+            <button className="secondary-hero-btn online" onClick={onOpenOnline}>
+              <Globe size={15} />
+              <span>Play Online</span>
+            </button>
+            <button className="secondary-hero-btn" onClick={onOpenCustomizer}>
+              <User size={15} />
+              <span>Customize Avatar</span>
             </button>
           </div>
         )}

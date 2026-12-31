@@ -1,0 +1,191 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures:
+//
+// Collection: users
+// Document ID: {userId} (must match request.auth.uid on write)
+// Access: Readable by any authenticated user for multiplayer avatar loading.
+//         Writable/deletable only by the owning user.
+// No Mixed Content / PII Warning:
+//   Because users/{userId} is readable by any authenticated user, NEVER add
+//   PII (email, phone, address, private settings) to this collection. Store
+//   private data in a separate owner-only collection (e.g., users_private).
+// Fields:
+//   - displayName: string (required, length 1..24) - public player name
+//   - avatar: map (required, strict allowed keys below) - 3D avatar config
+//       - gender: string (required, 'male' | 'female')
+//       - skinColor: string (required, length 1..32)
+//       - hairStyle: string (required, length 1..32)
+//       - hairColor: string (required, length 1..32)
+//       - eyeColor: string (required, length 1..32)
+//       - shirtColor: string (required, length 1..32)
+//       - jacketColor: string (required, length 1..32)
+//       - pantsColor: string (required, length 1..32)
+//       - shoeColor: string (required, length 1..32)
+//       - accessory: string (required, length 0..32)
+//       - handProp: string (required, length 0..32)
+//       - displayName: string (optional, length 1..24)
+//   - eggsFound: int (optional, range 0..100) - client-reported egg count
+//   - updatedAt: int | timestamp (required, bounded non-negative / non-far-future)
+//
+// All other collections and subcollections are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify uid field hasn't been tampered with on create (if present)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update (if present)
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that a map contains only allowed keys
+    function isValidMap(mapData, allowedKeys) {
+      return mapData is map && mapData.keys().hasOnly(allowedKeys);
+    }
+
+    // Validate string type and explicit length bounds (prevents DoS/1MB payloads)
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    // Validate updatedAt is a reasonable int epoch or Firestore timestamp
+    // Allows a 24h future skew buffer for client clocks / Date.now() while blocking far-future values.
+    function isValidUpdatedAt(value) {
+      return (value is int &&
+              value >= 0 &&
+              value <= request.time.toMillis() + 86400000) ||
+             (value is timestamp &&
+              value >= timestamp.date(2020, 1, 1) &&
+              value <= request.time + duration.value(1, 'd'));
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidAvatar(avatar) {
+      let requiredKeys = [
+        'gender',
+        'skinColor',
+        'hairStyle',
+        'hairColor',
+        'eyeColor',
+        'shirtColor',
+        'jacketColor',
+        'pantsColor',
+        'shoeColor',
+        'accessory',
+        'handProp'
+      ];
+      let allowedKeys = [
+        'gender',
+        'skinColor',
+        'hairStyle',
+        'hairColor',
+        'eyeColor',
+        'shirtColor',
+        'jacketColor',
+        'pantsColor',
+        'shoeColor',
+        'accessory',
+        'handProp',
+        'displayName'
+      ];
+      return isValidMap(avatar, allowedKeys) &&
+        avatar.keys().hasAll(requiredKeys) &&
+        avatar.gender is string &&
+        avatar.gender in ['male', 'female'] &&
+        isBoundedString(avatar.skinColor, 1, 32) &&
+        isBoundedString(avatar.hairStyle, 1, 32) &&
+        isBoundedString(avatar.hairColor, 1, 32) &&
+        isBoundedString(avatar.eyeColor, 1, 32) &&
+        isBoundedString(avatar.shirtColor, 1, 32) &&
+        isBoundedString(avatar.jacketColor, 1, 32) &&
+        isBoundedString(avatar.pantsColor, 1, 32) &&
+        isBoundedString(avatar.shoeColor, 1, 32) &&
+        isBoundedString(avatar.accessory, 0, 32) &&
+        isBoundedString(avatar.handProp, 0, 32) &&
+        (!('displayName' in avatar) || isBoundedString(avatar.displayName, 1, 24));
+    }
+
+    function isValidUser(data) {
+      let allowedKeys = ['displayName', 'avatar', 'eggsFound', 'updatedAt'];
+      let requiredKeys = ['displayName', 'avatar', 'updatedAt'];
+      return hasOnlyAllowedFields(allowedKeys) &&
+        hasRequiredFields(requiredKeys) &&
+        isBoundedString(data.displayName, 1, 24) &&
+        isValidAvatar(data.avatar) &&
+        (!('eggsFound' in data) ||
+          (data.eggsFound is int &&
+           data.eggsFound >= 0 &&
+           data.eggsFound <= 100)) &&
+        isValidUpdatedAt(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      // Authenticated players may read avatar profiles (no PII permitted in schema)
+      allow read: if isAuthenticated();
+
+      // Only the owning user may create, update, or delete their profile
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+        uidNotModified() &&
+        isValidUser(request.resource.data);
+
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

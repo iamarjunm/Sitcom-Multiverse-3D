@@ -5,11 +5,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  Globe,
   Home,
   Moon,
   Sparkles,
   Sun,
   Sunrise,
+  User,
   Video,
   Volume2,
   VolumeX,
@@ -21,6 +23,8 @@ interface ControlBarProps {
   quality: QualityLevel;
   tourActive: boolean;
   muted: boolean;
+  thirdPerson: boolean;
+  isOnline: boolean;
   onCycleMood: () => void;
   onCycleQuality: () => void;
   onToggleTour: () => void;
@@ -28,6 +32,9 @@ interface ControlBarProps {
   onNextTour?: () => void;
   onTogglePhoto: () => void;
   onToggleMute: () => void;
+  onToggleThirdPerson: () => void;
+  onOpenCustomizer: () => void;
+  onOpenOnline: () => void;
   onOpenMap: () => void;
   onGoHub: () => void;
 }
@@ -37,6 +44,8 @@ export function ControlBar({
   quality,
   tourActive,
   muted,
+  thirdPerson,
+  isOnline,
   onCycleMood,
   onCycleQuality,
   onToggleTour,
@@ -44,6 +53,9 @@ export function ControlBar({
   onNextTour,
   onTogglePhoto,
   onToggleMute,
+  onToggleThirdPerson,
+  onOpenCustomizer,
+  onOpenOnline,
   onOpenMap,
   onGoHub,
 }: ControlBarProps) {
@@ -84,6 +96,17 @@ export function ControlBar({
           <ChevronRight size={14} />
         </button>
       )}
+      <button className={`ctrl-btn ${thirdPerson ? 'active' : ''}`} onClick={(e) => { e.currentTarget.blur(); onToggleThirdPerson(); }} title="Toggle 3rd-Person Avatar (V)">
+        <User size={14} />
+        <span>{thirdPerson ? '3P' : '1P'}</span>
+      </button>
+      <button className="ctrl-btn" onClick={(e) => { e.currentTarget.blur(); onOpenCustomizer(); }} title="Customize Blender Avatar">
+        <span>Avatar</span>
+      </button>
+      <button className={`ctrl-btn ${isOnline ? 'online-active' : ''}`} onClick={(e) => { e.currentTarget.blur(); onOpenOnline(); }} title="Online Multiplayer">
+        <Globe size={14} />
+        <span>{isOnline ? 'Live' : 'Online'}</span>
+      </button>
       <button className="ctrl-btn" onClick={(e) => { e.currentTarget.blur(); onTogglePhoto(); }} title="Photo Mode (P)">
         <Camera size={14} />
         <span>Photo</span>

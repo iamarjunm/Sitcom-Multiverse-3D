@@ -256,6 +256,7 @@ export interface HudSnapshot {
   musicTrack: SitcomTrackId | null;
   musicAutoCorner: boolean;
   onMemorabiliaFloor: boolean;
+  thirdPerson: boolean;
 }
 
 export const TOTAL_EASTER_EGGS = 35;

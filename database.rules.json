@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$roomId": {
+        "players": {
+          ".read": "auth != null",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "!newData.exists() || (newData.hasChildren(['name', 'sceneId', 'x', 'y', 'z', 'yaw', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 24 && newData.child('sceneId').isString() && newData.child('x').isNumber() && newData.child('y').isNumber() && newData.child('z').isNumber() && newData.child('yaw').isNumber())"
+          }
+        }
+      }
+    }
+  }
+}
